@@ -1,0 +1,400 @@
+import { memo, useState, useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { 
+  ArrowLeft, Edit2, Trash2, Users, MapPin, Briefcase, 
+  Calendar, Clock, Loader, AlertCircle, CheckCircle 
+} from 'lucide-react';
+import { useAuthStore } from '../../store/authStore';
+
+const API_BASE_URL = 'http://localhost:8000/api';
+
+interface Job {
+  id: number;
+  title: string;
+  department: string;
+  location: string;
+  experience_required: string;
+  status: string;
+  description: string;
+  requirements: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface Referral {
+  id: number;
+  candidate_name: string;
+  candidate_email: string;
+  candidate_phone: string;
+  status: string;
+  submitted_at: string;
+  referred_by_name: string;
+}
+
+const JobDetail = memo(() => {
+  const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+  const { user } = useAuthStore();
+  
+  const [job, setJob] = useState<Job | null>(null);
+  const [referrals, setReferrals] = useState<Referral[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+
+  useEffect(() => {
+    if (id) {
+      fetchJobDetails();
+      fetchJobReferrals();
+    }
+  }, [id]);
+
+  const fetchJobDetails = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_BASE_URL}/jobs/${id}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch job details');
+      }
+
+      const data = await response.json();
+      setJob(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'An error occurred');
+      console.error('Error fetching job:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchJobReferrals = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_BASE_URL}/jobs/${id}/referrals`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setReferrals(data);
+      }
+    } catch (err) {
+      console.error('Error fetching referrals:', err);
+    }
+  };
+
+  const handleDelete = async () => {
+    try {
+      setDeleteLoading(true);
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_BASE_URL}/jobs/${id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to delete job');
+      }
+
+      navigate('/jobs');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'An error occurred');
+      console.error('Error deleting job:', err);
+    } finally {
+      setDeleteLoading(false);
+      setShowDeleteModal(false);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    const statusConfig = {
+      open: { label: 'Open', class: 'bg-green-100 text-green-800', icon: CheckCircle },
+      closed: { label: 'Closed', class: 'bg-gray-100 text-gray-800', icon: Clock },
+      on_hold: { label: 'On Hold', class: 'bg-amber-100 text-amber-800', icon: Clock },
+      submitted: { label: 'Submitted', class: 'bg-blue-100 text-blue-800', icon: CheckCircle },
+      under_review: { label: 'Under Review', class: 'bg-amber-100 text-amber-800', icon: Clock },
+      shortlisted: { label: 'Shortlisted', class: 'bg-purple-100 text-purple-800', icon: CheckCircle },
+      selected: { label: 'Selected', class: 'bg-green-100 text-green-800', icon: CheckCircle },
+      rejected: { label: 'Rejected', class: 'bg-red-100 text-red-800', icon: Clock },
+    };
+    const config = statusConfig[status as keyof typeof statusConfig] || statusConfig.open;
+    const Icon = config.icon;
+    return (
+      <span className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-medium rounded-full ${config.class}`}>
+        <Icon className="h-3 w-3" />
+        {config.label}
+      </span>
+    );
+  };
+
+  const canEdit = user?.role === 'admin' || user?.role === 'hr' || user?.role === 'hiring_manager';
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="text-center">
+          <Loader className="h-8 w-8 animate-spin text-gray-400 mx-auto mb-4" />
+          <p className="text-sm text-gray-600">Loading job details...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !job) {
+    return (
+      <div className="bg-red-50 border border-red-200 p-5">
+        <div className="flex items-center gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600" />
+          <div>
+            <h3 className="text-sm font-semibold text-red-900">Error Loading Job</h3>
+            <p className="text-sm text-red-700 mt-1">{error || 'Job not found'}</p>
+          </div>
+        </div>
+        <button
+          onClick={() => navigate('/jobs')}
+          className="mt-3 px-4 py-2 text-sm text-white"
+          style={{ backgroundColor: 'rgb(0, 163, 97)' }}
+        >
+          Back to Jobs
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div className="flex items-start gap-4">
+          <button
+            onClick={() => navigate('/jobs')}
+            className="p-2 hover:bg-gray-100 transition-colors mt-1"
+          >
+            <ArrowLeft className="h-5 w-5 text-gray-600" />
+          </button>
+          <div>
+            <div className="flex items-center gap-3 mb-2">
+              <h1 className="text-2xl font-bold text-gray-900">{job.title}</h1>
+              {getStatusBadge(job.status)}
+            </div>
+            <div className="flex items-center gap-4 text-sm text-gray-600">
+              <div className="flex items-center gap-1">
+                <Briefcase className="h-4 w-4" />
+                {job.department}
+              </div>
+              <div className="flex items-center gap-1">
+                <MapPin className="h-4 w-4" />
+                {job.location}
+              </div>
+              <div className="flex items-center gap-1">
+                <Clock className="h-4 w-4" />
+                {job.experience_required}
+              </div>
+              <div className="flex items-center gap-1">
+                <Calendar className="h-4 w-4" />
+                Posted {new Date(job.created_at).toLocaleDateString()}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {canEdit && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => navigate(`/jobs/${id}/edit`)}
+              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 transition-colors"
+            >
+              <Edit2 className="h-4 w-4" />
+              Edit
+            </button>
+            <button
+              onClick={() => setShowDeleteModal(true)}
+              className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-red-600 hover:bg-red-700 transition-colors"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="bg-white border border-gray-200 p-5">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 bg-blue-50 flex items-center justify-center">
+              <Users className="h-5 w-5 text-blue-600" />
+            </div>
+            <div>
+              <p className="text-sm text-gray-600">Total Referrals</p>
+              <p className="text-xl font-bold text-gray-900">{referrals.length}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-gray-200 p-5">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 bg-purple-50 flex items-center justify-center">
+              <CheckCircle className="h-5 w-5 text-purple-600" />
+            </div>
+            <div>
+              <p className="text-sm text-gray-600">Shortlisted</p>
+              <p className="text-xl font-bold text-gray-900">
+                {referrals.filter(r => r.status === 'shortlisted').length}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-gray-200 p-5">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 bg-green-50 flex items-center justify-center">
+              <CheckCircle className="h-5 w-5 text-green-600" />
+            </div>
+            <div>
+              <p className="text-sm text-gray-600">Selected</p>
+              <p className="text-xl font-bold text-gray-900">
+                {referrals.filter(r => r.status === 'selected').length}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Job Description */}
+      <div className="bg-white border border-gray-200 p-5">
+        <h2 className="text-base font-semibold text-gray-900 mb-4">Job Description</h2>
+        <div className="text-sm text-gray-700 whitespace-pre-wrap">{job.description}</div>
+      </div>
+
+      {/* Requirements */}
+      <div className="bg-white border border-gray-200 p-5">
+        <h2 className="text-base font-semibold text-gray-900 mb-4">Requirements</h2>
+        <div className="text-sm text-gray-700 whitespace-pre-wrap">{job.requirements}</div>
+      </div>
+
+      {/* Referrals */}
+      <div className="bg-white border border-gray-200">
+        <div className="p-5 border-b border-gray-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">Referrals</h2>
+            <p className="text-sm text-gray-600 mt-1">{referrals.length} candidates referred</p>
+          </div>
+        </div>
+
+        {referrals.length === 0 ? (
+          <div className="p-12 text-center">
+            <Users className="h-12 w-12 text-gray-300 mx-auto mb-4" />
+            <h3 className="text-sm font-medium text-gray-900 mb-2">No referrals yet</h3>
+            <p className="text-sm text-gray-600">This position hasn't received any referrals</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50 border-b border-gray-200">
+                <tr>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Candidate</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Email</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Phone</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Referred By</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Status</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Date</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200">
+                {referrals.map((referral) => (
+                  <tr key={referral.id} className="hover:bg-gray-50 transition-colors">
+                    <td className="px-5 py-4">
+                      <span className="text-sm text-gray-900">{referral.candidate_name}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="text-sm text-gray-600">{referral.candidate_email}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="text-sm text-gray-600">{referral.candidate_phone}</span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="text-sm text-gray-600">{referral.referred_by_name}</span>
+                    </td>
+                    <td className="px-5 py-4">{getStatusBadge(referral.status)}</td>
+                    <td className="px-5 py-4">
+                      <span className="text-sm text-gray-600">
+                        {new Date(referral.submitted_at).toLocaleDateString()}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <button
+                        onClick={() => navigate(`/referrals/${referral.id}`)}
+                        className="text-xs text-blue-600 hover:text-blue-800 hover:underline"
+                      >
+                        view
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white p-6 max-w-md w-full mx-4">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">Delete Job</h3>
+            <p className="text-sm text-gray-600 mb-6">
+              Are you sure you want to delete this job? This action cannot be undone and will also remove all associated referrals.
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                onClick={() => setShowDeleteModal(false)}
+                className="px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 transition-colors"
+                disabled={deleteLoading}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDelete}
+                disabled={deleteLoading}
+                className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-red-600 hover:bg-red-700 transition-colors disabled:opacity-50"
+              >
+                {deleteLoading ? (
+                  <>
+                    <Loader className="h-4 w-4 animate-spin" />
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4" />
+                    Delete Job
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
+
+JobDetail.displayName = 'JobDetail';
+
+export default JobDetail;
